@@ -1,0 +1,124 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* Finance Aid — tipografía: Neue Machina (display), DM Sans (UI), Arimo (datos). */
+@font-face {
+  font-family: "Neue Machina";
+  src: url("/fonts/NeueMachina-Ultrabold.otf") format("truetype");
+  font-weight: 800;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Neue Machina";
+  src: url("/fonts/NeueMachina-Regular.otf") format("truetype");
+  font-weight: 500;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Neue Machina";
+  src: url("/fonts/NeueMachina-Light.otf") format("truetype");
+  font-weight: 300;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "DM Sans";
+  src: url("/fonts/DMSans-Variable.ttf") format("truetype");
+  font-weight: 100 1000;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "DM Sans";
+  src: url("/fonts/DMSans-Italic-Variable.ttf") format("truetype");
+  font-weight: 100 1000;
+  font-style: italic;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Arimo";
+  src: url("/fonts/Arimo-Variable.ttf") format("truetype");
+  font-weight: 100 1000;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Arimo";
+  src: url("/fonts/Arimo-Italic-Variable.ttf") format("truetype");
+  font-weight: 100 1000;
+  font-style: italic;
+  font-display: swap;
+}
+
+/* Paleta Finance Aid — editorial, alto contraste ink/paper + acento lime.
+   Tema fijo (sin toggle claro/oscuro): sidebar ink-900 oscuro, contenido paper-100 claro. */
+:root {
+  --lime-50: #f4fbe0;
+  --lime-100: #e6f6b6;
+  --lime-300: #c3ec6c;
+  --lime-500: #a7e139;
+  --lime-600: #8fc42c;
+  --lime-700: #6f9c1f;
+
+  --mauve-300: #c7c4cc;
+  --mauve-500: #a7a5ab;
+  --mauve-700: #7c7a82;
+
+  --ink-900: #202020;
+  --ink-800: #373533;
+  --ink-700: #4a4846;
+  --ink-500: #7a7876;
+
+  --paper-100: #f3f6f4;
+  --paper-200: #e6e6e6;
+  --paper-300: #dadada;
+  --white: #ffffff;
+
+  --red-500: #d64545;
+  --red-100: #fbe4e4;
+  --green-500: #3f9d55;
+  --green-100: #e2f3e6;
+  --amber-500: #c98a1e;
+  --amber-100: #f8ecd4;
+
+  --status-positive: var(--green-500);
+  --status-positive-bg: var(--green-100);
+  --status-negative: var(--red-500);
+  --status-negative-bg: var(--red-100);
+  --status-caution: var(--amber-500);
+  --status-caution-bg: var(--amber-100);
+
+  --shadow-sm: 0 1px 2px rgba(32, 32, 32, 0.06);
+  --shadow-md: 0 4px 16px rgba(32, 32, 32, 0.1);
+  --shadow-lg: 0 12px 32px rgba(32, 32, 32, 0.14);
+
+  /* Alias semánticos consumidos por el resto de la app. */
+  --bg: var(--paper-100);
+  --surface: var(--white);
+  --ink: var(--ink-900);
+  --muted: var(--ink-500);
+  --line: var(--paper-300);
+  --sidebar-bg: var(--ink-900);
+  --sidebar-ink: var(--paper-100);
+  --sidebar-muted: var(--mauve-300);
+  color-scheme: light;
+}
+
+body {
+  @apply bg-bg text-ink;
+  font-family: "DM Sans", system-ui, -apple-system, "Segoe UI", Roboto,
+    "Helvetica Neue", Arial, sans-serif;
+}
+
+/* Ocultar spinners de inputs number (se ven mejor sin ellos). */
+input[type="number"]::-webkit-outer-spin-button,
+input[type="number"]::-webkit-inner-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+input[type="number"] {
+  -moz-appearance: textfield;
+}

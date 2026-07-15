@@ -1,0 +1,46 @@
+# dependencies
+/node_modules
+/.pnp
+.pnp.js
+
+# next.js
+/.next/
+/out/
+
+# production
+/build
+
+# misc
+.DS_Store
+*.pem
+
+# debug
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# env / secretos (tokens OAuth, client_secret)
+.env
+.env.local
+.env*.local
+
+# typescript
+*.tsbuildinfo
+next-env.d.ts
+
+# Datos financieros personales (gastos/ahorros/inversiones y tokens de Gmail)
+/data/
+
+# Configuración local de Claude Code (puede registrar comandos/tokens en texto plano)
+.claude/settings.local.json
+
+# Vault local de Obsidian (no forma parte de la app)
+/.obsidian/
+
+# Neue Machina tiene licencia "free for personal use": no redistribuir en el
+# repo público. Quedan solo en disco local (ver public/fonts/README.md).
+public/fonts/NeueMachina-*.otf
+
+# Handoff del design system (6MB, ya incorporado al código; incluye las
+# mismas fuentes Neue Machina empaquetadas, mismo motivo que arriba).
+/Finance Aid Design System-handoff.zip
