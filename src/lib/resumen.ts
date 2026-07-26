@@ -1,6 +1,6 @@
 // Lógica financiera: arma el ResumenMensual aplicando las reglas de negocio.
 import "server-only";
-import { leerConfig, leerCategorias, leerGastos, leerCuentas } from "./storage";
+import { leerConfig, leerCategorias, leerGastos, leerCuentas, leerGastosFijos } from "./storage";
 import { esDelMes, mesActual } from "./fecha";
 import type { ResumenMensual, ConfigMes, ResumenCuenta } from "./types";
 
@@ -25,10 +25,11 @@ export async function calcularResumen(
   perfilId: string,
   mes: string = mesActual(),
 ): Promise<ResumenMensual> {
-  const [config, categorias, gastosStore] = await Promise.all([
+  const [config, categorias, gastosStore, gastosFijosStore] = await Promise.all([
     leerConfig(perfilId),
     leerCategorias(perfilId),
     leerGastos(perfilId),
+    leerGastosFijos(perfilId),
   ]);
 
   const cfg = config.meses[mes] ?? CONFIG_MES_VACIO;
@@ -36,7 +37,10 @@ export async function calcularResumen(
   const gastos = gastosStore.movimientos.filter(
     (m) => m.rol === "gasto" && esDelMes(m.fecha, mes),
   );
-  const gastosDelMes = suma(gastos.map((g) => g.monto));
+  const gastosFijos = gastosFijosStore.gastosFijos;
+  // Los gastos fijos no tienen fecha propia: cuentan en cualquier mes mientras existan.
+  const totalGastosFijos = suma(gastosFijos.map((g) => g.monto));
+  const gastosDelMes = suma(gastos.map((g) => g.monto)) + totalGastosFijos;
 
   const inversiones = categorias.inversiones.filter((c) => esDelMes(c.fecha, mes));
   const ahorros = categorias.ahorros.filter((c) => esDelMes(c.fecha, mes));
@@ -60,6 +64,7 @@ export async function calcularResumen(
     gastos,
     inversiones,
     ahorros,
+    gastosFijos,
   };
 }
 

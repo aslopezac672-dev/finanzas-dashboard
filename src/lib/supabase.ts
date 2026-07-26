@@ -1,13 +1,13 @@
-// Cliente de Supabase server-side (service role key). Solo para acceso a la
-// tabla "perfiles" (ver docs/plans/2026-07-12-migracion-supabase.md) — el
-// resto del storage (config/categorías/gastos) sigue en JSON local. No
+// Cliente de Supabase server-side (service role key). Todos los datos
+// financieros del dashboard viven en Supabase (ver
+// docs/specs/2026-07-24-migracion-completa-supabase.md): perfiles, config
+// mensual, categorías, movimientos/gastos, cuentas y gastos fijos. No
 // importar desde componentes cliente.
 import "server-only";
 import { createClient } from "@supabase/supabase-js";
 
-// Tipo mínimo del esquema (solo la tabla "perfiles", ver supabase/schema.sql).
-// Se declara a mano en vez de generarlo con la CLI de Supabase porque, por
-// ahora, es la única tabla que vive en la base de datos.
+// Tipos mínimos del esquema (ver supabase/schema.sql), declarados a mano en
+// vez de generados con la CLI de Supabase.
 // Type alias (no interface): las tablas de Supabase necesitan tipos que
 // satisfagan un index signature (Record<string, unknown>) internamente, y
 // una interface no lo hace aunque sea estructuralmente compatible.
@@ -18,6 +18,51 @@ export type FilaPerfil = {
   creado_en: string;
 };
 
+export type FilaConfigMensual = {
+  perfil_id: string;
+  mes: string;
+  ingreso: number;
+  inversion_definida: number;
+  ahorro_pct: number;
+  inversion_pct: number;
+  presupuesto: number;
+};
+
+export type FilaCategoria = {
+  id: string;
+  perfil_id: string;
+  tipo: "inversion" | "ahorro";
+  etiqueta: string;
+  monto: number;
+  fecha: string;
+};
+
+export type FilaMovimiento = {
+  id: string;
+  perfil_id: string;
+  fuente: string;
+  rol: string;
+  monto: number;
+  descripcion: string | null;
+  fecha: string;
+};
+
+export type FilaCuenta = {
+  perfil_id: string;
+  tipo: "ahorro" | "inversion";
+  nombre: string;
+  saldo_base: number;
+  actualizado_en: string;
+};
+
+export type FilaGastoFijo = {
+  id: string;
+  perfil_id: string;
+  nombre: string;
+  monto: number;
+  creado_en: string;
+};
+
 type Database = {
   public: {
     Tables: {
@@ -25,6 +70,36 @@ type Database = {
         Row: FilaPerfil;
         Insert: FilaPerfil;
         Update: Partial<FilaPerfil>;
+        Relationships: [];
+      };
+      config_mensual: {
+        Row: FilaConfigMensual;
+        Insert: FilaConfigMensual;
+        Update: Partial<FilaConfigMensual>;
+        Relationships: [];
+      };
+      categorias: {
+        Row: FilaCategoria;
+        Insert: FilaCategoria;
+        Update: Partial<FilaCategoria>;
+        Relationships: [];
+      };
+      movimientos: {
+        Row: FilaMovimiento;
+        Insert: FilaMovimiento;
+        Update: Partial<FilaMovimiento>;
+        Relationships: [];
+      };
+      cuentas: {
+        Row: FilaCuenta;
+        Insert: FilaCuenta;
+        Update: Partial<FilaCuenta>;
+        Relationships: [];
+      };
+      gastos_fijos: {
+        Row: FilaGastoFijo;
+        Insert: FilaGastoFijo;
+        Update: Partial<FilaGastoFijo>;
         Relationships: [];
       };
     };

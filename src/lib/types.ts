@@ -84,6 +84,19 @@ export interface CuentasStore {
   cuentas: Cuenta[];
 }
 
+/** Gasto recurrente (arriendo, suscripciones) que se suma todos los meses sin fecha propia. */
+export interface GastoFijo {
+  id: string;
+  nombre: string;
+  monto: number;
+  creadoEn: string; // ISO
+}
+
+/** Archivo con los gastos fijos del perfil. */
+export interface GastosFijosStore {
+  gastosFijos: GastoFijo[];
+}
+
 /** Saldo calculado de una cuenta: saldo base + aportes automáticos acumulados. */
 export interface ResumenCuenta {
   tipo: "ahorro" | "inversion";
@@ -112,4 +125,5 @@ export interface ResumenMensual {
   gastos: Movimiento[];
   inversiones: Categoria[];
   ahorros: Categoria[];
+  gastosFijos: GastoFijo[];
 }
