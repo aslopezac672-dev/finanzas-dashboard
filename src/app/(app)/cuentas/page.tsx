@@ -2,6 +2,8 @@ import { redirect } from "next/navigation";
 import { calcularResumen } from "@/lib/resumen";
 import { formatCOP } from "@/lib/format";
 import { sesionActual } from "@/lib/auth/sesion-actual";
+import { clienteAutenticado } from "@/lib/google/oauth";
+import ConexionGmail from "@/components/ConexionGmail";
 import type { Fuente } from "@/lib/types";
 
 const FUENTES: { fuente: Fuente; label: string; rol: string }[] = [
@@ -17,7 +19,10 @@ export default async function CuentasPage() {
     redirect("/login");
   }
 
-  const resumen = await calcularResumen(sesion.perfilId);
+  const [resumen, gmailAuth] = await Promise.all([
+    calcularResumen(sesion.perfilId),
+    clienteAutenticado(sesion.perfilId),
+  ]);
 
   const totalPorFuente = (fuente: Fuente): number => {
     if (fuente === "nu") return resumen.ahorradoAcumulado;
@@ -49,6 +54,8 @@ export default async function CuentasPage() {
           </div>
         ))}
       </div>
+
+      <ConexionGmail gmailConectado={gmailAuth !== null} />
     </div>
   );
 }

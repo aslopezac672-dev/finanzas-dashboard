@@ -11,7 +11,7 @@ export async function POST() {
   }
 
   try {
-    const resultado = await sincronizarDesdeGmail();
+    const resultado = await sincronizarDesdeGmail(sesion.perfilId);
 
     if (!resultado.autenticado) {
       return NextResponse.json(
@@ -20,8 +20,8 @@ export async function POST() {
       );
     }
 
-    // Por ahora solo persistimos los gastos (Davivienda). Ingresos/ahorros/
-    // inversiones se clasifican manualmente en esta versión.
+    // Los parsers activos (Davivienda + Bancolombia) solo producen gastos;
+    // ingresos/ahorros/inversiones se siguen clasificando manualmente.
     const gastos = resultado.movimientos.filter((m) => m.rol === "gasto");
     const agregados = await fusionarGastos(sesion.perfilId, gastos);
 

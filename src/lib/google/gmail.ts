@@ -4,7 +4,7 @@ import "server-only";
 import { google, type gmail_v1 } from "googleapis";
 import type { OAuth2Client } from "google-auth-library";
 import { clienteAutenticado } from "./oauth";
-import { PARSERS, type CorreoNormalizado } from "./parsers";
+import { PARSERS_ACTIVOS, type CorreoNormalizado } from "./parsers";
 import type { Movimiento } from "@/lib/types";
 
 /** Decodifica un cuerpo base64url de Gmail a texto UTF-8. */
@@ -78,11 +78,12 @@ export interface ResultadoSync {
 }
 
 /**
- * Ejecuta todos los parsers contra Gmail y devuelve los movimientos detectados.
- * Si el usuario no ha conectado Gmail, devuelve autenticado=false sin fallar.
+ * Ejecuta los parsers ya validados (Davivienda + Bancolombia) contra el
+ * Gmail del perfil y devuelve los movimientos detectados. Si el perfil no
+ * conectó Gmail, devuelve autenticado=false sin fallar.
  */
-export async function sincronizarDesdeGmail(): Promise<ResultadoSync> {
-  const auth: OAuth2Client | null = await clienteAutenticado();
+export async function sincronizarDesdeGmail(perfilId: string): Promise<ResultadoSync> {
+  const auth: OAuth2Client | null = await clienteAutenticado(perfilId);
   if (!auth) {
     return { autenticado: false, movimientos: [], sinMatch: 0 };
   }
@@ -91,7 +92,7 @@ export async function sincronizarDesdeGmail(): Promise<ResultadoSync> {
   const movimientos: Movimiento[] = [];
   let sinMatch = 0;
 
-  for (const parser of PARSERS) {
+  for (const parser of PARSERS_ACTIVOS) {
     const ids = await buscarIds(gmail, parser.gmailQuery);
     for (const id of ids) {
       const correo = await traerCorreo(gmail, id);
