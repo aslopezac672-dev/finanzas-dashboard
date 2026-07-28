@@ -7,6 +7,7 @@ import RepartirIngreso from "./RepartirIngreso";
 import PlataRestante from "./PlataRestante";
 import GastosPorCategoria from "./GastosPorCategoria";
 import GastoDiario from "./GastoDiario";
+import GastosFijos from "./GastosFijos";
 
 // Orquestador del panel: mantiene el resumen en estado y lo actualiza cuando
 // las tarjetas editables guardan cambios de configuración.
@@ -57,6 +58,7 @@ export default function Dashboard({
           <GastoDiario datos={gastoDiario.datos} promedio={gastoDiario.promedio} />
           <PlataRestante resumen={resumen} />
           <GastosPorCategoria resumen={resumen} />
+          <GastosFijos resumen={resumen} onResumen={setResumen} />
         </div>
         <div className="space-y-5">
           <RepartirIngreso resumen={resumen} onResumen={setResumen} />

@@ -44,3 +44,6 @@ public/fonts/NeueMachina-*.otf
 # Handoff del design system (6MB, ya incorporado al código; incluye las
 # mismas fuentes Neue Machina empaquetadas, mismo motivo que arriba).
 /Finance Aid Design System-handoff.zip
+
+.vercel
+.env*

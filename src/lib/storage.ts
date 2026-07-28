@@ -1,119 +1,36 @@
-// Capa de almacenamiento: los perfiles (identidad para login/signup) viven
-// en Supabase (tabla "perfiles"); los datos financieros (config/categorias/
-// gastos) siguen aislados por perfil en archivos JSON locales, en
-// data/perfiles/<perfilId>/*.json (ver docs/plans/2026-07-12-migracion-supabase.md
-// para el porqué de este alcance parcial). Este módulo es SOLO de servidor
-// (usa fs y la service role key de Supabase). No importar desde componentes
-// cliente.
+// Capa de almacenamiento: todos los datos del dashboard (perfiles, config
+// mensual, categorías, movimientos/gastos, cuentas, gastos fijos) viven en
+// Supabase (ver docs/specs/2026-07-24-migracion-completa-supabase.md y
+// supabase/schema.sql). Este módulo es SOLO de servidor (usa la service role
+// key de Supabase). No importar desde componentes cliente.
 import "server-only";
 import { randomUUID } from "crypto";
-import { promises as fs } from "fs";
-import path from "path";
-import { supabase, type FilaPerfil } from "./supabase";
-import type { ConfigStore, CategoriasStore, GastosStore, CuentasStore, Perfil } from "./types";
+import {
+  supabase,
+  type FilaPerfil,
+  type FilaConfigMensual,
+  type FilaCategoria,
+  type FilaMovimiento,
+  type FilaCuenta,
+  type FilaGastoFijo,
+} from "./supabase";
+import type {
+  ConfigStore,
+  ConfigMes,
+  CategoriasStore,
+  Categoria,
+  GastosStore,
+  Movimiento,
+  Fuente,
+  Rol,
+  CuentasStore,
+  Cuenta,
+  GastosFijosStore,
+  GastoFijo,
+  Perfil,
+} from "./types";
 
-const DATA_DIR = path.join(process.cwd(), "data");
-const PERFILES_DIR = path.join(DATA_DIR, "perfiles");
-
-const ARCHIVOS = {
-  config: "config.json",
-  categorias: "categorias.json",
-  gastos: "gastos.json",
-  cuentas: "cuentas.json",
-} as const;
-
-// ----- Semillas por defecto (datos de ejemplo, editables) -------------------
-
-const CONFIG_DEFAULT: ConfigStore = {
-  meses: {},
-};
-
-const CATEGORIAS_DEFAULT: CategoriasStore = {
-  inversiones: [],
-  ahorros: [],
-};
-
-const GASTOS_DEFAULT: GastosStore = {
-  movimientos: [],
-};
-
-const CUENTAS_DEFAULT: CuentasStore = {
-  cuentas: [],
-};
-
-// ----- Utilidades genéricas -------------------------------------------------
-
-// Cola de operaciones por archivo: dos tarjetas del dashboard (ingreso y
-// presupuesto) pueden guardar casi al mismo tiempo sobre el mismo config.json;
-// sin esto, un lector puede toparse con una escritura a medio terminar
-// ("Unexpected end of JSON input") o pisar el cambio del otro.
-const colasPorArchivo = new Map<string, Promise<unknown>>();
-
-function conBloqueo<T>(ruta: string, tarea: () => Promise<T>): Promise<T> {
-  const previa = (colasPorArchivo.get(ruta) as Promise<unknown> | undefined) ?? Promise.resolve();
-  const resultado = previa.then(tarea, tarea);
-  colasPorArchivo.set(
-    ruta,
-    resultado.then(
-      () => undefined,
-      () => undefined,
-    ),
-  );
-  return resultado;
-}
-
-async function leerJSONSinBloqueo<T>(ruta: string, porDefecto: T): Promise<T> {
-  await fs.mkdir(path.dirname(ruta), { recursive: true });
-  try {
-    const raw = await fs.readFile(ruta, "utf-8");
-    return JSON.parse(raw) as T;
-  } catch (err: unknown) {
-    // Si no existe, lo creamos con la semilla.
-    if ((err as NodeJS.ErrnoException).code === "ENOENT") {
-      await escribirJSONSinBloqueo(ruta, porDefecto);
-      return porDefecto;
-    }
-    throw err;
-  }
-}
-
-// Escritura atómica: escribe en un archivo temporal y lo renombra encima del
-// destino. El rename es atómico, así que un lector nunca ve un archivo a
-// medio escribir (o ve el contenido viejo completo, o el nuevo completo).
-async function escribirJSONSinBloqueo<T>(ruta: string, datos: T): Promise<void> {
-  await fs.mkdir(path.dirname(ruta), { recursive: true });
-  const tmp = `${ruta}.${process.pid}.${Date.now()}.tmp`;
-  await fs.writeFile(tmp, JSON.stringify(datos, null, 2), "utf-8");
-  await fs.rename(tmp, ruta);
-}
-
-function leerJSON<T>(ruta: string, porDefecto: T): Promise<T> {
-  return conBloqueo(ruta, () => leerJSONSinBloqueo(ruta, porDefecto));
-}
-
-function escribirJSON<T>(ruta: string, datos: T): Promise<void> {
-  return conBloqueo(ruta, () => escribirJSONSinBloqueo(ruta, datos));
-}
-
-/**
- * Lee, modifica y guarda un JSON como una sola operación atómica (misma cola
- * que leerJSON/escribirJSON), para evitar que dos guardados concurrentes se
- * pisen entre sí (lost update).
- */
-function actualizarJSON<T>(ruta: string, porDefecto: T, mutar: (actual: T) => T): Promise<T> {
-  return conBloqueo(ruta, async () => {
-    const actual = await leerJSONSinBloqueo(ruta, porDefecto);
-    const nuevo = mutar(actual);
-    await escribirJSONSinBloqueo(ruta, nuevo);
-    return nuevo;
-  });
-}
-
-function perfilDir(perfilId: string): string {
-  return path.join(PERFILES_DIR, perfilId);
-}
-
-// ----- Perfiles (cuentas, en Supabase) ---------------------------------------
+// ----- Perfiles ---------------------------------------------------------
 
 function filaAPerfil(fila: FilaPerfil): Perfil {
   return {
@@ -145,12 +62,6 @@ export async function buscarPerfilPorId(id: string): Promise<Perfil | undefined>
   return data ? filaAPerfil(data) : undefined;
 }
 
-/**
- * Crea un perfil nuevo (cuenta) en Supabase. La carpeta de datos financieros
- * del perfil (data/perfiles/<id>/) no hace falta inicializarla acá: las
- * funciones de config/categorías/gastos la crean solas la primera vez que
- * leen o escriben (ver leerJSON).
- */
 export async function crearPerfil(datos: { email: string; passwordHash: string }): Promise<Perfil> {
   const fila = {
     id: randomUUID(),
@@ -167,90 +78,265 @@ export async function crearPerfil(datos: { email: string; passwordHash: string }
   return filaAPerfil(data);
 }
 
-// ----- Datos financieros por perfil -----------------------------------------
+// ----- Config mensual -----------------------------------------------------
 
-export function leerConfig(perfilId: string) {
-  return leerJSON<ConfigStore>(path.join(perfilDir(perfilId), ARCHIVOS.config), CONFIG_DEFAULT);
+function filaAConfigMes(fila: FilaConfigMensual): ConfigMes {
+  return {
+    ingreso: fila.ingreso,
+    inversionDefinida: fila.inversion_definida,
+    ahorroPct: fila.ahorro_pct,
+    inversionPct: fila.inversion_pct,
+    presupuesto: fila.presupuesto,
+  };
 }
 
-export function guardarConfig(perfilId: string, config: ConfigStore) {
-  return escribirJSON(path.join(perfilDir(perfilId), ARCHIVOS.config), config);
+function configMesAFila(perfilId: string, mes: string, cfg: ConfigMes): FilaConfigMensual {
+  return {
+    perfil_id: perfilId,
+    mes,
+    ingreso: cfg.ingreso,
+    inversion_definida: cfg.inversionDefinida,
+    ahorro_pct: cfg.ahorroPct ?? 10,
+    inversion_pct: cfg.inversionPct ?? 10,
+    presupuesto: cfg.presupuesto ?? 0,
+  };
 }
 
-/** Lee + modifica + guarda config.json como una sola operación atómica. */
-export function actualizarConfig(
+export async function leerConfig(perfilId: string): Promise<ConfigStore> {
+  const { data, error } = await supabase()
+    .from("config_mensual")
+    .select("*")
+    .eq("perfil_id", perfilId);
+  if (error) throw error;
+  const meses: Record<string, ConfigMes> = {};
+  for (const fila of data ?? []) meses[fila.mes] = filaAConfigMes(fila);
+  return { meses };
+}
+
+// mutar nunca borra un mes (solo agrega/actualiza), así que persistir con
+// upsert alcanza — no hace falta borrar filas viejas.
+export async function guardarConfig(perfilId: string, config: ConfigStore): Promise<void> {
+  const filas = Object.entries(config.meses).map(([mes, cfg]) => configMesAFila(perfilId, mes, cfg));
+  if (filas.length === 0) return;
+  const { error } = await supabase()
+    .from("config_mensual")
+    .upsert(filas, { onConflict: "perfil_id,mes" });
+  if (error) throw error;
+}
+
+export async function actualizarConfig(
   perfilId: string,
   mutar: (actual: ConfigStore) => ConfigStore,
 ): Promise<ConfigStore> {
-  return actualizarJSON(path.join(perfilDir(perfilId), ARCHIVOS.config), CONFIG_DEFAULT, mutar);
+  const actual = await leerConfig(perfilId);
+  const nuevo = mutar(actual);
+  await guardarConfig(perfilId, nuevo);
+  return nuevo;
 }
 
-export function leerCategorias(perfilId: string) {
-  return leerJSON<CategoriasStore>(
-    path.join(perfilDir(perfilId), ARCHIVOS.categorias),
-    CATEGORIAS_DEFAULT,
-  );
+// ----- Categorías (ahorro/inversión manuales) ------------------------------
+
+function filaACategoria(fila: FilaCategoria): Categoria {
+  return { id: fila.id, etiqueta: fila.etiqueta, monto: fila.monto, fecha: fila.fecha };
 }
 
-export function guardarCategorias(perfilId: string, cats: CategoriasStore) {
-  return escribirJSON(path.join(perfilDir(perfilId), ARCHIVOS.categorias), cats);
+function categoriaAFila(
+  perfilId: string,
+  tipo: "inversion" | "ahorro",
+  cat: Categoria,
+): FilaCategoria {
+  return {
+    id: cat.id,
+    perfil_id: perfilId,
+    tipo,
+    etiqueta: cat.etiqueta,
+    monto: cat.monto,
+    fecha: cat.fecha,
+  };
 }
 
-/** Lee + modifica + guarda categorias.json como una sola operación atómica. */
-export function actualizarCategorias(
+export async function leerCategorias(perfilId: string): Promise<CategoriasStore> {
+  const { data, error } = await supabase().from("categorias").select("*").eq("perfil_id", perfilId);
+  if (error) throw error;
+  const filas = data ?? [];
+  return {
+    inversiones: filas.filter((f) => f.tipo === "inversion").map(filaACategoria),
+    ahorros: filas.filter((f) => f.tipo === "ahorro").map(filaACategoria),
+  };
+}
+
+// Sobreescribe todas las categorías del perfil (borrar + insertar), igual
+// semántica que reescribir el JSON completo. Volumen siempre pequeño.
+export async function guardarCategorias(perfilId: string, cats: CategoriasStore): Promise<void> {
+  const { error: errDel } = await supabase().from("categorias").delete().eq("perfil_id", perfilId);
+  if (errDel) throw errDel;
+  const filas = [
+    ...cats.inversiones.map((c) => categoriaAFila(perfilId, "inversion", c)),
+    ...cats.ahorros.map((c) => categoriaAFila(perfilId, "ahorro", c)),
+  ];
+  if (filas.length === 0) return;
+  const { error } = await supabase().from("categorias").insert(filas);
+  if (error) throw error;
+}
+
+export async function actualizarCategorias(
   perfilId: string,
   mutar: (actual: CategoriasStore) => CategoriasStore,
 ): Promise<CategoriasStore> {
-  return actualizarJSON(
-    path.join(perfilDir(perfilId), ARCHIVOS.categorias),
-    CATEGORIAS_DEFAULT,
-    mutar,
-  );
+  const actual = await leerCategorias(perfilId);
+  const nuevo = mutar(actual);
+  await guardarCategorias(perfilId, nuevo);
+  return nuevo;
 }
 
-export function leerGastos(perfilId: string) {
-  return leerJSON<GastosStore>(path.join(perfilDir(perfilId), ARCHIVOS.gastos), GASTOS_DEFAULT);
+// ----- Movimientos / gastos --------------------------------------------------
+
+function filaAMovimiento(fila: FilaMovimiento): Movimiento {
+  return {
+    id: fila.id,
+    fuente: fila.fuente as Fuente,
+    rol: fila.rol as Rol,
+    monto: fila.monto,
+    descripcion: fila.descripcion ?? undefined,
+    fecha: fila.fecha,
+  };
 }
 
-export function guardarGastos(perfilId: string, gastos: GastosStore) {
-  return escribirJSON(path.join(perfilDir(perfilId), ARCHIVOS.gastos), gastos);
+function movimientoAFila(perfilId: string, m: Movimiento): FilaMovimiento {
+  return {
+    id: m.id,
+    perfil_id: perfilId,
+    fuente: m.fuente,
+    rol: m.rol,
+    monto: m.monto,
+    descripcion: m.descripcion ?? null,
+    fecha: m.fecha,
+  };
 }
 
-export function leerCuentas(perfilId: string) {
-  return leerJSON<CuentasStore>(path.join(perfilDir(perfilId), ARCHIVOS.cuentas), CUENTAS_DEFAULT);
+export async function leerGastos(perfilId: string): Promise<GastosStore> {
+  const { data, error } = await supabase().from("movimientos").select("*").eq("perfil_id", perfilId);
+  if (error) throw error;
+  return { movimientos: (data ?? []).map(filaAMovimiento) };
 }
 
-export function guardarCuentas(perfilId: string, cuentas: CuentasStore) {
-  return escribirJSON(path.join(perfilDir(perfilId), ARCHIVOS.cuentas), cuentas);
-}
-
-/** Lee + modifica + guarda cuentas.json como una sola operación atómica. */
-export function actualizarCuentas(
-  perfilId: string,
-  mutar: (actual: CuentasStore) => CuentasStore,
-): Promise<CuentasStore> {
-  return actualizarJSON(path.join(perfilDir(perfilId), ARCHIVOS.cuentas), CUENTAS_DEFAULT, mutar);
+// Sobreescribe todos los movimientos del perfil (borrar + insertar). Usado
+// por el script de migración; ninguna ruta la llama hoy (usan fusionarGastos).
+export async function guardarGastos(perfilId: string, gastos: GastosStore): Promise<void> {
+  const { error: errDel } = await supabase().from("movimientos").delete().eq("perfil_id", perfilId);
+  if (errDel) throw errDel;
+  const filas = gastos.movimientos.map((m) => movimientoAFila(perfilId, m));
+  if (filas.length === 0) return;
+  const { error } = await supabase().from("movimientos").insert(filas);
+  if (error) throw error;
 }
 
 /**
- * Fusiona movimientos nuevos con los existentes evitando duplicados por id.
+ * Inserta solo los movimientos nuevos (evitando duplicados por id) sin
+ * reescribir toda la tabla — a diferencia de categorías/cuentas/gastos
+ * fijos, el volumen de movimientos crece con el tiempo (sync de correos).
  * Devuelve cuántos se agregaron realmente.
  */
-export async function fusionarGastos(
+export async function fusionarGastos(perfilId: string, nuevos: Movimiento[]): Promise<number> {
+  if (nuevos.length === 0) return 0;
+  const { data, error } = await supabase()
+    .from("movimientos")
+    .select("id")
+    .eq("perfil_id", perfilId)
+    .in(
+      "id",
+      nuevos.map((m) => m.id),
+    );
+  if (error) throw error;
+  const existentes = new Set((data ?? []).map((f) => f.id));
+  const aAgregar = nuevos.filter((m) => !existentes.has(m.id));
+  if (aAgregar.length === 0) return 0;
+  const { error: errIns } = await supabase()
+    .from("movimientos")
+    .insert(aAgregar.map((m) => movimientoAFila(perfilId, m)));
+  if (errIns) throw errIns;
+  return aAgregar.length;
+}
+
+// ----- Cuentas de ahorro/inversión -----------------------------------------
+
+function filaACuenta(fila: FilaCuenta): Cuenta {
+  return {
+    tipo: fila.tipo,
+    nombre: fila.nombre,
+    saldoBase: fila.saldo_base,
+    actualizadoEn: fila.actualizado_en,
+  };
+}
+
+function cuentaAFila(perfilId: string, c: Cuenta): FilaCuenta {
+  return {
+    perfil_id: perfilId,
+    tipo: c.tipo,
+    nombre: c.nombre,
+    saldo_base: c.saldoBase,
+    actualizado_en: c.actualizadoEn,
+  };
+}
+
+export async function leerCuentas(perfilId: string): Promise<CuentasStore> {
+  const { data, error } = await supabase().from("cuentas").select("*").eq("perfil_id", perfilId);
+  if (error) throw error;
+  return { cuentas: (data ?? []).map(filaACuenta) };
+}
+
+// Máximo una fila por (perfil_id, tipo): upsert alcanza, no hace falta borrar.
+export async function guardarCuentas(perfilId: string, cuentas: CuentasStore): Promise<void> {
+  const filas = cuentas.cuentas.map((c) => cuentaAFila(perfilId, c));
+  if (filas.length === 0) return;
+  const { error } = await supabase().from("cuentas").upsert(filas, { onConflict: "perfil_id,tipo" });
+  if (error) throw error;
+}
+
+export async function actualizarCuentas(
   perfilId: string,
-  nuevos: GastosStore["movimientos"],
-): Promise<number> {
-  let agregados = 0;
-  await actualizarJSON(
-    path.join(perfilDir(perfilId), ARCHIVOS.gastos),
-    GASTOS_DEFAULT,
-    (store) => {
-      const existentes = new Set(store.movimientos.map((m) => m.id));
-      const aAgregar = nuevos.filter((m) => !existentes.has(m.id));
-      agregados = aAgregar.length;
-      if (aAgregar.length > 0) store.movimientos.push(...aAgregar);
-      return store;
-    },
-  );
-  return agregados;
+  mutar: (actual: CuentasStore) => CuentasStore,
+): Promise<CuentasStore> {
+  const actual = await leerCuentas(perfilId);
+  const nuevo = mutar(actual);
+  await guardarCuentas(perfilId, nuevo);
+  return nuevo;
+}
+
+// ----- Gastos fijos ---------------------------------------------------------
+
+function filaAGastoFijo(fila: FilaGastoFijo): GastoFijo {
+  return { id: fila.id, nombre: fila.nombre, monto: fila.monto, creadoEn: fila.creado_en };
+}
+
+function gastoFijoAFila(perfilId: string, g: GastoFijo): FilaGastoFijo {
+  return { id: g.id, perfil_id: perfilId, nombre: g.nombre, monto: g.monto, creado_en: g.creadoEn };
+}
+
+export async function leerGastosFijos(perfilId: string): Promise<GastosFijosStore> {
+  const { data, error } = await supabase()
+    .from("gastos_fijos")
+    .select("*")
+    .eq("perfil_id", perfilId);
+  if (error) throw error;
+  return { gastosFijos: (data ?? []).map(filaAGastoFijo) };
+}
+
+export async function guardarGastosFijos(perfilId: string, store: GastosFijosStore): Promise<void> {
+  const { error: errDel } = await supabase().from("gastos_fijos").delete().eq("perfil_id", perfilId);
+  if (errDel) throw errDel;
+  const filas = store.gastosFijos.map((g) => gastoFijoAFila(perfilId, g));
+  if (filas.length === 0) return;
+  const { error } = await supabase().from("gastos_fijos").insert(filas);
+  if (error) throw error;
+}
+
+export async function actualizarGastosFijos(
+  perfilId: string,
+  mutar: (actual: GastosFijosStore) => GastosFijosStore,
+): Promise<GastosFijosStore> {
+  const actual = await leerGastosFijos(perfilId);
+  const nuevo = mutar(actual);
+  await guardarGastosFijos(perfilId, nuevo);
+  return nuevo;
 }

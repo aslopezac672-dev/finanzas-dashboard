@@ -19,7 +19,7 @@ Es un proyecto de uso personal (un solo usuario: aslopezac672@gmail.com).
 | Framework | **Next.js + React (TypeScript)** — full-stack, frontend + API routes en un solo proyecto |
 | Lectura de correos | **Conector de Gmail (MCP) operado por Claude** — sin OAuth ni IMAP en la app. Claude lee/parsea los correos con el conector y escribe los movimientos en los JSON locales; la app **solo lee** esos JSON. No hay credenciales de correo en el proyecto. |
 | Moneda | **Peso colombiano (COP)** — formato `$1.000.000`, punto como separador de miles, sin decimales |
-| Almacenamiento | **Sin base de datos** — datos en memoria / archivos JSON locales. Los gastos se derivan de los correos; las categorías/inversiones/ahorros se guardan en JSON |
+| Almacenamiento | **Supabase (Postgres)** — perfiles, config mensual, categorías, movimientos/gastos, cuentas y gastos fijos viven en tablas de Supabase (acceso solo server-side con la service role key, ver `src/lib/supabase.ts` y `supabase/schema.sql`). Se migró desde JSON local porque el filesystem de Vercel es efímero (ver `docs/specs/2026-07-24-migracion-completa-supabase.md`) |
 | Idioma de la app y del código de dominio | Español (la UI y los términos de negocio: gastos, ahorro, inversión, restante) |
 
 ## Cuentas y fuentes de datos (correos en Gmail)
@@ -96,10 +96,13 @@ Decidido en brainstorming: **Approach B — Vertical de gastos con Davivienda**,
 Scaffolding completo y funcionando (Next.js 15 + React 19 + TypeScript + Tailwind, App Router, `src/`).
 
 **Ya implementado:**
-- Dominio: `formatCOP`/`parseCOP`, tipos, helpers de fecha (`fechaLargaES`, `diasRestantesMes`), capa de almacenamiento JSON en `/data` (gitignored), y `calcularResumen`.
+- Dominio: `formatCOP`/`parseCOP`, tipos, helpers de fecha (`fechaLargaES`, `diasRestantesMes`), capa de almacenamiento en Supabase (`src/lib/storage.ts`), y `calcularResumen`.
+- **Migración completa a Supabase**: perfiles, config mensual, categorías, movimientos/gastos, cuentas y gastos fijos viven en tablas de Supabase (antes solo `perfiles`, el resto en JSON local — se migró porque el filesystem de Vercel es efímero). Ver `docs/specs/2026-07-24-migracion-completa-supabase.md` y `supabase/schema.sql`.
+- **Gastos fijos**: tarjeta en el Panel para cargar gastos recurrentes (arriendo, suscripciones) que se suman solos cada mes a `gastosDelMes`. Ver `docs/specs/2026-07-23-gastos-fijos.md`.
+- **Reskin "Finance Aid"**: rediseño editorial completo (paleta ink/paper/lime, tipografía Neue Machina/DM Sans/Arimo, sin toggle de tema), reemplazando el look "miplata" original.
 - **UI "miplata"** (rediseño): shell con sidebar + topbar, tema claro (cream) / oscuro con toggle (variables CSS + `darkMode:"class"`). Panel con tarjetas: **Gasto por cuenta** (por banco, desde `resumen.gastos`), **Al iniciar el mes** (reparte el ingreso con % ahorro/inversión → "para gastar"), **Plata restante del mes** (presupuesto − gastado) y **Gastos por categoría** (mapeo comercio→categoría en `src/lib/categorias-gasto.ts`). Componentes en `src/components/` (Sidebar, Topbar, ThemeToggle, GastoPorCuenta, RepartirIngreso, PlataRestante, GastosPorCategoria, Dashboard, icons).
 - **Modelo de config del mes extendido** (`ConfigMes`/`ResumenMensual`): además de `ingreso`/`inversionDefinida`, ahora `ahorroPct`, `inversionPct`, `presupuesto`. `POST /api/finanzas` hace update parcial y deriva `inversionDefinida` desde el % de inversión.
-- **Ingesta de Davivienda vía conector** (approach B): `scripts/ingesta-davivienda.mjs` + `data/correos-davivienda.json` → `data/gastos.json`. Parser real en `src/lib/google/parsers/davivienda.ts` (filtra declinadas y holds). Julio 2026: 18 gastos aprobados = $367.300, verificado en el dashboard.
+- **Ingesta de Davivienda vía conector** (approach B): `scripts/ingesta-davivienda.mjs` + `data/correos-davivienda.json` → tabla `movimientos` de Supabase (antes escribía a `data/gastos.json`). Parser real en `src/lib/google/parsers/davivienda.ts` (filtra declinadas y holds). Julio 2026: 18 gastos aprobados = $367.300, verificado en el dashboard.
 - API routes: `GET/POST /api/finanzas`, `POST/DELETE /api/categorias`.
 
 **Código OAuth obsoleto ya retirado de la UI** (los componentes acoplados a OAuth —ResumenGastos/CalculadorMensual/Patrimonio/ui— se eliminaron). Aún quedan por borrar los módulos/rutas server: `src/app/api/auth/google/*`, `src/app/api/gmail/sync/route.ts`, `src/lib/google/oauth.ts`, `src/lib/google/gmail.ts` y la dependencia `googleapis`.

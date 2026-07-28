@@ -1,34 +1,48 @@
-// Ingesta de gastos de Davivienda hacia data/perfiles/<perfilId>/gastos.json.
+// Ingesta de gastos de Davivienda hacia la tabla "movimientos" de Supabase.
 //
 // Modelo (ver CLAUDE.md, "Enfoque elegido"): la app NO se conecta a Gmail.
 // Claude lee los correos con el conector de Gmail y los deja en
-// data/correos-davivienda.json; este script los parsea y los fusiona en
-// el gastos.json del perfil indicado (formato GastosStore), que es lo que
-// lee el dashboard para ese perfil.
+// data/correos-davivienda.json; este script los parsea y los inserta
+// (deduplicados por id) en la tabla "movimientos" de Supabase para el
+// perfil indicado — eso es lo que lee el dashboard para ese perfil.
 //
 // La lógica de parseo está espejada en src/lib/google/parsers/davivienda.ts.
 // Si cambia el formato del correo, actualizar AMBOS.
 //
 // Uso:  node scripts/ingesta-davivienda.mjs <perfilId>
-// El <perfilId> es el "id" del perfil en data/perfiles.json.
-import { readFile, writeFile, mkdir } from "node:fs/promises";
+// El <perfilId> es el "id" del perfil (ver tabla "perfiles" en Supabase).
+import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { createClient } from "@supabase/supabase-js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const DATA_DIR = path.resolve(__dirname, "..", "data");
+const ROOT = path.resolve(__dirname, "..");
+const DATA_DIR = path.join(ROOT, "data");
 const ENTRADA = path.join(DATA_DIR, "correos-davivienda.json");
 
 const perfilId = process.argv[2];
 if (!perfilId) {
   console.error(
     "Falta el perfilId. Uso: node scripts/ingesta-davivienda.mjs <perfilId>\n" +
-      "Buscá el id del perfil en data/perfiles.json.",
+      'Buscá el id en la tabla "perfiles" de Supabase.',
   );
   process.exit(1);
 }
 
-const SALIDA = path.join(DATA_DIR, "perfiles", perfilId, "gastos.json");
+/** Lee .env.local a mano (sin dependencia de dotenv). */
+async function cargarEnvLocal() {
+  const raw = await readFile(path.join(ROOT, ".env.local"), "utf-8");
+  for (const linea of raw.split("\n")) {
+    const l = linea.trim();
+    if (!l || l.startsWith("#")) continue;
+    const idx = l.indexOf("=");
+    if (idx === -1) continue;
+    const clave = l.slice(0, idx).trim();
+    const valor = l.slice(idx + 1).trim();
+    if (!(clave in process.env)) process.env[clave] = valor;
+  }
+}
 
 /** "7,900" -> 7900 ; en estos correos la coma es separador de miles. */
 function parseMontoDavivienda(texto) {
@@ -60,6 +74,15 @@ function extraerDavivienda(correo) {
 }
 
 async function main() {
+  await cargarEnvLocal();
+  const url = process.env.SUPABASE_URL;
+  const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  if (!url || !serviceRoleKey) {
+    console.error("Faltan SUPABASE_URL / SUPABASE_SERVICE_ROLE_KEY en .env.local");
+    process.exit(1);
+  }
+  const supabase = createClient(url, serviceRoleKey, { auth: { persistSession: false } });
+
   const raw = JSON.parse(await readFile(ENTRADA, "utf-8"));
   const correos = raw.correos ?? [];
 
@@ -71,25 +94,41 @@ async function main() {
     else descartados++;
   }
 
-  // Fusionar con lo ya existente, dedupe por id.
-  let store = { movimientos: [] };
-  try {
-    store = JSON.parse(await readFile(SALIDA, "utf-8"));
-  } catch {
-    /* no existe todavía */
+  // Dedupe por id contra lo que ya existe en Supabase para este perfil.
+  let nuevos = movimientos;
+  if (movimientos.length > 0) {
+    const { data: existentes, error: errSel } = await supabase
+      .from("movimientos")
+      .select("id")
+      .eq("perfil_id", perfilId)
+      .in(
+        "id",
+        movimientos.map((m) => m.id),
+      );
+    if (errSel) throw errSel;
+    const idsExistentes = new Set((existentes ?? []).map((f) => f.id));
+    nuevos = movimientos.filter((m) => !idsExistentes.has(m.id));
   }
-  const existentes = new Set(store.movimientos.map((m) => m.id));
-  const nuevos = movimientos.filter((m) => !existentes.has(m.id));
-  store.movimientos.push(...nuevos);
 
-  await mkdir(path.dirname(SALIDA), { recursive: true });
-  await writeFile(SALIDA, JSON.stringify(store, null, 2), "utf-8");
+  if (nuevos.length > 0) {
+    const { error: errIns } = await supabase.from("movimientos").insert(
+      nuevos.map((m) => ({
+        id: m.id,
+        perfil_id: perfilId,
+        fuente: m.fuente,
+        rol: m.rol,
+        monto: m.monto,
+        descripcion: m.descripcion ?? null,
+        fecha: m.fecha,
+      })),
+    );
+    if (errIns) throw errIns;
+  }
 
   const total = movimientos.reduce((a, m) => a + m.monto, 0);
   console.log(`Correos leídos:      ${correos.length}`);
   console.log(`Gastos detectados:   ${movimientos.length} (descartados: ${descartados})`);
   console.log(`Nuevos agregados:    ${nuevos.length}`);
-  console.log(`Total en el archivo: ${store.movimientos.length} movimientos`);
   console.log(`Suma gastos parseados: $${total.toLocaleString("es-CO")}`);
 }
 
