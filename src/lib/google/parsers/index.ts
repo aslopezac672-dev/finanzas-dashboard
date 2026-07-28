@@ -1,12 +1,12 @@
 // Registro central de parsers. Agregar aquí cada fuente nueva.
 import type { Parser } from "./tipos";
-import { bancolombiaParser } from "./bancolombia";
+import { bancolombiaGastoParser } from "./bancolombia";
 import { daviviendaParser } from "./davivienda";
 import { nuParser } from "./nu";
 import { happiParser } from "./happi";
 
 export const PARSERS: Parser[] = [
-  bancolombiaParser,
+  bancolombiaGastoParser,
   daviviendaParser,
   nuParser,
   happiParser,
