@@ -64,3 +64,16 @@ create table if not exists gastos_fijos (
   creado_en timestamptz not null default now()
 );
 create index if not exists gastos_fijos_perfil_idx on gastos_fijos (perfil_id);
+
+-- Token OAuth de Gmail, uno por perfil (ver
+-- docs/specs/2026-07-28-conexion-gmail-oauth.md). Nunca se guarda en un
+-- archivo local ni se comparte entre perfiles.
+create table if not exists gmail_tokens (
+  perfil_id uuid primary key,
+  access_token text not null,
+  refresh_token text,
+  scope text,
+  token_type text,
+  expiry_date bigint,
+  actualizado_en timestamptz not null default now()
+);

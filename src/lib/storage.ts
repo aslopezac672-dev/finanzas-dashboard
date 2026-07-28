@@ -5,6 +5,7 @@
 // key de Supabase). No importar desde componentes cliente.
 import "server-only";
 import { randomUUID } from "crypto";
+import type { Credentials } from "google-auth-library";
 import {
   supabase,
   type FilaPerfil,
@@ -13,6 +14,7 @@ import {
   type FilaMovimiento,
   type FilaCuenta,
   type FilaGastoFijo,
+  type FilaGmailToken,
 } from "./supabase";
 import type {
   ConfigStore,
@@ -339,4 +341,49 @@ export async function actualizarGastosFijos(
   const nuevo = mutar(actual);
   await guardarGastosFijos(perfilId, nuevo);
   return nuevo;
+}
+
+// ----- Token OAuth de Gmail (uno por perfil) --------------------------------
+
+function filaAGmailToken(fila: FilaGmailToken): Credentials {
+  return {
+    access_token: fila.access_token,
+    refresh_token: fila.refresh_token ?? undefined,
+    scope: fila.scope ?? undefined,
+    token_type: fila.token_type ?? undefined,
+    expiry_date: fila.expiry_date ?? undefined,
+  };
+}
+
+function gmailTokenAFila(perfilId: string, tokens: Credentials): FilaGmailToken {
+  if (!tokens.access_token) {
+    throw new Error("El token de Gmail no trae access_token");
+  }
+  return {
+    perfil_id: perfilId,
+    access_token: tokens.access_token,
+    refresh_token: tokens.refresh_token ?? null,
+    scope: tokens.scope ?? null,
+    token_type: tokens.token_type ?? null,
+    expiry_date: tokens.expiry_date ?? null,
+    actualizado_en: new Date().toISOString(),
+  };
+}
+
+export async function leerGmailToken(perfilId: string): Promise<Credentials | null> {
+  const { data, error } = await supabase()
+    .from("gmail_tokens")
+    .select("*")
+    .eq("perfil_id", perfilId)
+    .maybeSingle();
+  if (error) throw error;
+  return data ? filaAGmailToken(data) : null;
+}
+
+export async function guardarGmailToken(perfilId: string, tokens: Credentials): Promise<void> {
+  const fila = gmailTokenAFila(perfilId, tokens);
+  const { error } = await supabase()
+    .from("gmail_tokens")
+    .upsert(fila, { onConflict: "perfil_id" });
+  if (error) throw error;
 }

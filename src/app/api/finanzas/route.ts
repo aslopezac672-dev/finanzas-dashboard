@@ -16,7 +16,7 @@ export async function GET(request: Request) {
   const mes = searchParams.get("mes") ?? mesActual();
   const [resumen, auth] = await Promise.all([
     calcularResumen(sesion.perfilId, mes),
-    clienteAutenticado(),
+    clienteAutenticado(sesion.perfilId),
   ]);
   return NextResponse.json({ resumen, gmailConectado: auth !== null });
 }

@@ -63,6 +63,16 @@ export type FilaGastoFijo = {
   creado_en: string;
 };
 
+export type FilaGmailToken = {
+  perfil_id: string;
+  access_token: string;
+  refresh_token: string | null;
+  scope: string | null;
+  token_type: string | null;
+  expiry_date: number | null;
+  actualizado_en: string;
+};
+
 type Database = {
   public: {
     Tables: {
@@ -100,6 +110,12 @@ type Database = {
         Row: FilaGastoFijo;
         Insert: FilaGastoFijo;
         Update: Partial<FilaGastoFijo>;
+        Relationships: [];
+      };
+      gmail_tokens: {
+        Row: FilaGmailToken;
+        Insert: FilaGmailToken;
+        Update: Partial<FilaGmailToken>;
         Relationships: [];
       };
     };
