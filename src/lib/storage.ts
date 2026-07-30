@@ -222,6 +222,29 @@ export async function leerGastos(perfilId: string): Promise<GastosStore> {
   return { movimientos: (data ?? []).map(filaAMovimiento) };
 }
 
+export async function buscarMovimientoPorId(
+  perfilId: string,
+  id: string,
+): Promise<Movimiento | null> {
+  const { data, error } = await supabase()
+    .from("movimientos")
+    .select("*")
+    .eq("perfil_id", perfilId)
+    .eq("id", id)
+    .maybeSingle();
+  if (error) throw error;
+  return data ? filaAMovimiento(data) : null;
+}
+
+export async function borrarMovimiento(perfilId: string, id: string): Promise<void> {
+  const { error } = await supabase()
+    .from("movimientos")
+    .delete()
+    .eq("perfil_id", perfilId)
+    .eq("id", id);
+  if (error) throw error;
+}
+
 // Sobreescribe todos los movimientos del perfil (borrar + insertar). Usado
 // por el script de migración; ninguna ruta la llama hoy (usan fusionarGastos).
 export async function guardarGastos(perfilId: string, gastos: GastosStore): Promise<void> {
@@ -251,7 +274,16 @@ export async function fusionarGastos(perfilId: string, nuevos: Movimiento[]): Pr
     );
   if (error) throw error;
   const existentes = new Set((data ?? []).map((f) => f.id));
-  const aAgregar = nuevos.filter((m) => !existentes.has(m.id));
+
+  // Descartar también los que ya están cubiertos por un gasto fijo (mismo
+  // criterio de nombre que asegurarGastoFijo), para no contarlos dos veces
+  // cuando esa suscripción se vuelve a detectar el próximo mes.
+  const { gastosFijos } = await leerGastosFijos(perfilId);
+  const nombresFijos = new Set(gastosFijos.map((g) => g.nombre.trim().toLowerCase()));
+
+  const aAgregar = nuevos.filter(
+    (m) => !existentes.has(m.id) && !nombresFijos.has((m.descripcion ?? "").trim().toLowerCase()),
+  );
   if (aAgregar.length === 0) return 0;
   const { error: errIns } = await supabase()
     .from("movimientos")
@@ -340,6 +372,36 @@ export async function actualizarGastosFijos(
   const actual = await leerGastosFijos(perfilId);
   const nuevo = mutar(actual);
   await guardarGastosFijos(perfilId, nuevo);
+  return nuevo;
+}
+
+/**
+ * Busca un gasto fijo por nombre (sin importar mayúsculas/minúsculas) y lo
+ * devuelve tal cual si ya existe; si no, crea uno nuevo con ese nombre y
+ * monto. Usado al reclasificar un movimiento detectado como gasto fijo (ver
+ * docs/specs/2026-07-30-reclasificar-gasto-a-fijo.md) — nunca duplica un
+ * gasto fijo que ya exista con el mismo nombre.
+ */
+export async function asegurarGastoFijo(
+  perfilId: string,
+  nombre: string,
+  monto: number,
+): Promise<GastoFijo> {
+  const { gastosFijos } = await leerGastosFijos(perfilId);
+  const normalizado = nombre.trim().toLowerCase();
+  const existente = gastosFijos.find((g) => g.nombre.trim().toLowerCase() === normalizado);
+  if (existente) return existente;
+
+  const nuevo: GastoFijo = {
+    id: `fijo-${Date.now()}`,
+    nombre: nombre.trim(),
+    monto,
+    creadoEn: new Date().toISOString(),
+  };
+  await actualizarGastosFijos(perfilId, (store) => {
+    store.gastosFijos.push(nuevo);
+    return store;
+  });
   return nuevo;
 }
 
