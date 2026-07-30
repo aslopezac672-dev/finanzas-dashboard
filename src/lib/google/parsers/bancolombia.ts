@@ -83,7 +83,10 @@ export const bancolombiaGastoParser: Parser = {
       const mDestinatario = t.match(
         /desde tu cuenta \*?\d+ a ([A-ZÁÉÍÓÚÑ\s]+?)\s+el\s+\d{2}\/\d{2}\/\d{2}/i,
       );
-      const descripcion = mDestinatario ? mDestinatario[1].trim() : correo.asunto;
+      // Si no se pudo capturar el nombre del destinatario (ej. tildes u otro
+      // formato no previsto), usar "Transferencia" en vez del asunto del
+      // correo (que siempre es genérico: "Alertas y Notificaciones").
+      const descripcion = mDestinatario ? mDestinatario[1].trim() : "Transferencia";
 
       return {
         id: correo.id,
