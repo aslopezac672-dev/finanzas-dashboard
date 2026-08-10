@@ -449,3 +449,16 @@ export async function guardarGmailToken(perfilId: string, tokens: Credentials): 
     .upsert(fila, { onConflict: "perfil_id" });
   if (error) throw error;
 }
+
+/**
+ * Todos los perfiles que ya conectaron Gmail (una fila por perfil en
+ * gmail_tokens). A diferencia del resto de las funciones de este archivo,
+ * no recibe un perfilId: la usa el cron de sincronización automática (ver
+ * docs/specs/2026-08-02-sincronizacion-automatica-gmail.md), que necesita
+ * ver todos los perfiles, no uno solo.
+ */
+export async function listarPerfilesConGmailConectado(): Promise<string[]> {
+  const { data, error } = await supabase().from("gmail_tokens").select("perfil_id");
+  if (error) throw error;
+  return (data ?? []).map((f) => f.perfil_id);
+}
