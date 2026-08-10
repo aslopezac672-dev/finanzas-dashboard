@@ -7,7 +7,9 @@ export const config = {
 };
 
 const RUTAS_PUBLICAS = new Set(["/login", "/signup"]);
-const API_PUBLICAS = new Set(["/api/auth/login", "/api/auth/signup"]);
+// /api/cron/sync-gmail no tiene sesión de usuario (lo dispara Vercel Cron):
+// se autoriza con CRON_SECRET dentro de la propia ruta, no con la cookie.
+const API_PUBLICAS = new Set(["/api/auth/login", "/api/auth/signup", "/api/cron/sync-gmail"]);
 
 export async function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl;
