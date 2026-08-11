@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { sincronizarDesdeGmail } from "@/lib/google/gmail";
 import { fusionarGastos } from "@/lib/storage";
 import { sesionActual } from "@/lib/auth/sesion-actual";
+import { mensajeErrorGmail } from "@/lib/google/error-gmail";
 
 // POST /api/gmail/sync -> lee correos, detecta movimientos y fusiona los gastos.
 export async function POST() {
@@ -32,7 +33,7 @@ export async function POST() {
       sinMatch: resultado.sinMatch,
     });
   } catch (err) {
-    const msg = err instanceof Error ? err.message : "Error al sincronizar";
-    return NextResponse.json({ error: msg }, { status: 500 });
+    console.error("Error en /api/gmail/sync:", err);
+    return NextResponse.json({ error: mensajeErrorGmail(err) }, { status: 500 });
   }
 }
