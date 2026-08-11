@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { sincronizarDesdeGmail } from "@/lib/google/gmail";
 import { fusionarGastos, listarPerfilesConGmailConectado } from "@/lib/storage";
+import { mensajeErrorGmail } from "@/lib/google/error-gmail";
 
 // Vercel Cron puede tardar en recorrer varios perfiles; el default de 10s
 // del plan Hobby se queda corto para más de un perfil con muchos correos.
@@ -40,8 +41,8 @@ export async function GET(request: Request) {
       resultados.push({ perfilId, ok: true, gastosNuevos, sinMatch: resultado.sinMatch });
     } catch (err) {
       // Un perfil que falla no debe frenar la sincronización de los demás.
-      const msg = err instanceof Error ? err.message : "Error al sincronizar";
-      resultados.push({ perfilId, ok: false, error: msg });
+      console.error(`Error sincronizando perfil ${perfilId}:`, err);
+      resultados.push({ perfilId, ok: false, error: mensajeErrorGmail(err) });
     }
   }
 
