@@ -18,7 +18,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         <Sidebar />
       </div>
 
-      <main className="flex-1 px-5 py-6 sm:px-8">
+      <main className="min-w-0 flex-1 px-5 py-6 sm:px-8">
         <Topbar email={sesion.email} />
         <div className="mt-8">{children}</div>
       </main>
