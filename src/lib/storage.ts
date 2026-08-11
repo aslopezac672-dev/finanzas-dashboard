@@ -201,6 +201,8 @@ function filaAMovimiento(fila: FilaMovimiento): Movimiento {
     monto: fila.monto,
     descripcion: fila.descripcion ?? undefined,
     fecha: fila.fecha,
+    categoria: fila.categoria ?? undefined,
+    categoriaEmoji: fila.categoria_emoji ?? undefined,
   };
 }
 
@@ -213,6 +215,8 @@ function movimientoAFila(perfilId: string, m: Movimiento): FilaMovimiento {
     monto: m.monto,
     descripcion: m.descripcion ?? null,
     fecha: m.fecha,
+    categoria: m.categoria ?? null,
+    categoria_emoji: m.categoriaEmoji ?? null,
   };
 }
 
@@ -243,6 +247,43 @@ export async function borrarMovimiento(perfilId: string, id: string): Promise<vo
     .eq("perfil_id", perfilId)
     .eq("id", id);
   if (error) throw error;
+}
+
+/** Corrige la categoría de un movimiento (ver docs/specs/2026-08-10-reclasificar-categoria-gasto.md). */
+export async function actualizarCategoriaMovimiento(
+  perfilId: string,
+  id: string,
+  categoria: string,
+  categoriaEmoji: string,
+): Promise<void> {
+  const { error } = await supabase()
+    .from("movimientos")
+    .update({ categoria, categoria_emoji: categoriaEmoji })
+    .eq("perfil_id", perfilId)
+    .eq("id", id);
+  if (error) throw error;
+}
+
+/** Categorías creadas a mano por el usuario (además de las 6 del heurístico base), sin duplicar por nombre. */
+export async function listarCategoriasPersonalizadas(
+  perfilId: string,
+): Promise<{ nombre: string; emoji: string }[]> {
+  const { data, error } = await supabase()
+    .from("movimientos")
+    .select("categoria, categoria_emoji")
+    .eq("perfil_id", perfilId)
+    .not("categoria", "is", null);
+  if (error) throw error;
+
+  const vistas = new Map<string, { nombre: string; emoji: string }>();
+  for (const fila of data ?? []) {
+    const nombre = fila.categoria as string;
+    const clave = nombre.toLowerCase();
+    if (!vistas.has(clave)) {
+      vistas.set(clave, { nombre, emoji: (fila.categoria_emoji as string | null) ?? "🏷️" });
+    }
+  }
+  return [...vistas.values()];
 }
 
 // Sobreescribe todos los movimientos del perfil (borrar + insertar). Usado
@@ -461,4 +502,10 @@ export async function listarPerfilesConGmailConectado(): Promise<string[]> {
   const { data, error } = await supabase().from("gmail_tokens").select("perfil_id");
   if (error) throw error;
   return (data ?? []).map((f) => f.perfil_id);
+}
+
+/** Borra el token guardado del perfil (se llama cuando Google lo reporta expirado/revocado). */
+export async function eliminarGmailToken(perfilId: string): Promise<void> {
+  const { error } = await supabase().from("gmail_tokens").delete().eq("perfil_id", perfilId);
+  if (error) throw error;
 }

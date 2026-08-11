@@ -18,3 +18,10 @@ export function mensajeErrorGmail(err: unknown): string {
   }
   return "Error al sincronizar";
 }
+
+/** True si el error de Google es un token de OAuth muerto (expirado o revocado). */
+export function esErrorTokenInvalido(err: unknown): boolean {
+  if (!err || typeof err !== "object") return false;
+  const anyErr = err as { response?: { data?: { error?: string } } };
+  return anyErr.response?.data?.error === "invalid_grant";
+}

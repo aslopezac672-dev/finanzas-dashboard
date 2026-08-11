@@ -4,7 +4,9 @@ import "server-only";
 import { google, type gmail_v1 } from "googleapis";
 import type { OAuth2Client } from "google-auth-library";
 import { clienteAutenticado } from "./oauth";
+import { esErrorTokenInvalido } from "./error-gmail";
 import { PARSERS_ACTIVOS, type CorreoNormalizado } from "./parsers";
+import { eliminarGmailToken } from "@/lib/storage";
 import type { Movimiento } from "@/lib/types";
 
 /** Decodifica un cuerpo base64url de Gmail a texto UTF-8. */
@@ -92,14 +94,24 @@ export async function sincronizarDesdeGmail(perfilId: string): Promise<Resultado
   const movimientos: Movimiento[] = [];
   let sinMatch = 0;
 
-  for (const parser of PARSERS_ACTIVOS) {
-    const ids = await buscarIds(gmail, parser.gmailQuery);
-    for (const id of ids) {
-      const correo = await traerCorreo(gmail, id);
-      const mov = parser.extraer(correo);
-      if (mov) movimientos.push(mov);
-      else sinMatch++;
+  try {
+    for (const parser of PARSERS_ACTIVOS) {
+      const ids = await buscarIds(gmail, parser.gmailQuery);
+      for (const id of ids) {
+        const correo = await traerCorreo(gmail, id);
+        const mov = parser.extraer(correo);
+        if (mov) movimientos.push(mov);
+        else sinMatch++;
+      }
     }
+  } catch (err) {
+    if (esErrorTokenInvalido(err)) {
+      // El token quedó muerto del lado de Google: lo borramos para que el
+      // perfil vuelva a ver "Gmail no conectado" y pueda reconectar desde la UI.
+      await eliminarGmailToken(perfilId);
+      return { autenticado: false, movimientos: [], sinMatch: 0 };
+    }
+    throw err;
   }
 
   return { autenticado: true, movimientos, sinMatch };

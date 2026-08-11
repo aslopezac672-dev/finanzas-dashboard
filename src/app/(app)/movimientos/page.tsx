@@ -2,6 +2,7 @@ import { redirect } from "next/navigation";
 import { calcularResumen } from "@/lib/resumen";
 import { nombreMes } from "@/lib/fecha";
 import { sesionActual } from "@/lib/auth/sesion-actual";
+import { listarCategoriasPersonalizadas } from "@/lib/storage";
 import MovimientosPorCategoria from "@/components/MovimientosPorCategoria";
 
 export default async function MovimientosPage() {
@@ -10,7 +11,10 @@ export default async function MovimientosPage() {
     redirect("/login");
   }
 
-  const resumen = await calcularResumen(sesion.perfilId);
+  const [resumen, categoriasPersonalizadas] = await Promise.all([
+    calcularResumen(sesion.perfilId),
+    listarCategoriasPersonalizadas(sesion.perfilId),
+  ]);
 
   return (
     <div>
@@ -22,7 +26,10 @@ export default async function MovimientosPage() {
         </p>
       </header>
 
-      <MovimientosPorCategoria gastos={resumen.gastos} />
+      <MovimientosPorCategoria
+        gastos={resumen.gastos}
+        categoriasPersonalizadas={categoriasPersonalizadas}
+      />
     </div>
   );
 }

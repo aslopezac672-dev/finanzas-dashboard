@@ -21,6 +21,10 @@ export interface Movimiento {
   descripcion?: string;
   /** Fecha del movimiento en ISO (YYYY-MM-DD). */
   fecha: string;
+  /** Categoría corregida a mano (si falta, se deriva con el heurístico de categorias-gasto.ts). */
+  categoria?: string;
+  /** Emoji de la categoría corregida a mano. */
+  categoriaEmoji?: string;
 }
 
 /**

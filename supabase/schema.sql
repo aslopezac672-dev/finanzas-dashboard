@@ -43,7 +43,9 @@ create table if not exists movimientos (
   rol text not null,
   monto bigint not null,
   descripcion text,
-  fecha date not null
+  fecha date not null,
+  categoria text,
+  categoria_emoji text
 );
 create index if not exists movimientos_perfil_idx on movimientos (perfil_id);
 

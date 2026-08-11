@@ -34,17 +34,49 @@ const REGLAS: { patron: RegExp; cat: CategoriaGasto }[] = [
 
 const OTROS: CategoriaGasto = { nombre: "Otros", emoji: "🧾" };
 
+/** Las categorías del heurístico base, sin duplicar por nombre (varias reglas caen en "Otros"). */
+export const CATEGORIAS_BASE: CategoriaGasto[] = [...new Map(
+  [...REGLAS.map((r) => r.cat), OTROS].map((c) => [c.nombre, c]),
+).values()];
+
 export function categoriaDeComercio(descripcion?: string): CategoriaGasto {
   const d = descripcion ?? "";
   for (const r of REGLAS) if (r.patron.test(d)) return r.cat;
   return OTROS;
 }
 
-/** Agrupa gastos por categoría (derivada del comercio), ordenados por monto descendente. */
+/**
+ * Categoría efectiva de un movimiento, en orden de prioridad:
+ * 1) corrección manual del propio movimiento, 2) corrección manual de otro
+ * movimiento con la misma descripción (mapaCorregidas), 3) heurístico base.
+ * Ver docs/specs/2026-08-10-reclasificar-categoria-gasto.md.
+ */
+function categoriaEfectiva(
+  g: Movimiento,
+  mapaCorregidas: Map<string, CategoriaGasto>,
+): CategoriaGasto {
+  if (g.categoria) return { nombre: g.categoria, emoji: g.categoriaEmoji ?? "🏷️" };
+  const clave = (g.descripcion ?? "").trim().toLowerCase();
+  if (clave) {
+    const corregida = mapaCorregidas.get(clave);
+    if (corregida) return corregida;
+  }
+  return categoriaDeComercio(g.descripcion);
+}
+
+/** Agrupa gastos por categoría (corregida a mano, o derivada del comercio), ordenados por monto descendente. */
 export function agruparGastosPorCategoria(gastos: Movimiento[]): CategoriaAgrupada[] {
+  const mapaCorregidas = new Map<string, CategoriaGasto>();
+  for (const g of gastos) {
+    const clave = (g.descripcion ?? "").trim().toLowerCase();
+    if (g.categoria && clave) {
+      mapaCorregidas.set(clave, { nombre: g.categoria, emoji: g.categoriaEmoji ?? "🏷️" });
+    }
+  }
+
   const mapa = new Map<string, CategoriaAgrupada>();
   for (const g of gastos) {
-    const { nombre, emoji } = categoriaDeComercio(g.descripcion);
+    const { nombre, emoji } = categoriaEfectiva(g, mapaCorregidas);
     const prev = mapa.get(nombre) ?? { nombre, emoji, total: 0, count: 0, movimientos: [] };
     prev.total += g.monto;
     prev.count += 1;

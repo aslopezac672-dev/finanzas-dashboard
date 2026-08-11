@@ -45,6 +45,8 @@ export type FilaMovimiento = {
   monto: number;
   descripcion: string | null;
   fecha: string;
+  categoria: string | null;
+  categoria_emoji: string | null;
 };
 
 export type FilaCuenta = {

@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { agruparGastosPorCategoria } from "@/lib/categorias-gasto";
+import { agruparGastosPorCategoria, CATEGORIAS_BASE } from "@/lib/categorias-gasto";
 import { formatCOP } from "@/lib/format";
 import type { Movimiento } from "@/lib/types";
 import Alert from "./ui/Alert";
@@ -14,15 +14,37 @@ const FUENTE_LABEL: Record<string, string> = {
   happi: "Happi",
 };
 
+interface CategoriaOpcion {
+  nombre: string;
+  emoji: string;
+}
+
 // Gastos del mes agrupados por categoría, cada una expandible para ver los
 // movimientos individuales que la componen. Cada movimiento se puede
-// reclasificar como gasto fijo (ver docs/specs/2026-07-30-reclasificar-gasto-a-fijo.md).
-export default function MovimientosPorCategoria({ gastos }: { gastos: Movimiento[] }) {
+// reclasificar como gasto fijo (ver docs/specs/2026-07-30-reclasificar-gasto-a-fijo.md)
+// o corregir su categoría (ver docs/specs/2026-08-10-reclasificar-categoria-gasto.md).
+export default function MovimientosPorCategoria({
+  gastos,
+  categoriasPersonalizadas,
+}: {
+  gastos: Movimiento[];
+  categoriasPersonalizadas: CategoriaOpcion[];
+}) {
   const router = useRouter();
   const categorias = agruparGastosPorCategoria(gastos);
   const [abierta, setAbierta] = useState<string | null>(null);
   const [procesandoId, setProcesandoId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [categoriaAbiertaId, setCategoriaAbiertaId] = useState<string | null>(null);
+  const [nuevoNombre, setNuevoNombre] = useState("");
+  const [nuevoEmoji, setNuevoEmoji] = useState("");
+
+  const categoriasDisponibles: CategoriaOpcion[] = [...CATEGORIAS_BASE];
+  for (const c of categoriasPersonalizadas) {
+    if (!categoriasDisponibles.some((b) => b.nombre.toLowerCase() === c.nombre.toLowerCase())) {
+      categoriasDisponibles.push(c);
+    }
+  }
 
   async function marcarComoFijo(id: string) {
     setProcesandoId(id);
@@ -41,6 +63,31 @@ export default function MovimientosPorCategoria({ gastos }: { gastos: Movimiento
       router.refresh();
     } catch {
       setError("No se pudo marcar como gasto fijo. Intenta de nuevo.");
+    } finally {
+      setProcesandoId(null);
+    }
+  }
+
+  async function cambiarCategoria(id: string, categoria: string, categoriaEmoji?: string) {
+    setProcesandoId(id);
+    setError(null);
+    try {
+      const res = await fetch("/api/movimientos/categorizar", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id, categoria, categoriaEmoji }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setError(data.error ?? "No se pudo cambiar la categoría");
+        return;
+      }
+      setCategoriaAbiertaId(null);
+      setNuevoNombre("");
+      setNuevoEmoji("");
+      router.refresh();
+    } catch {
+      setError("No se pudo cambiar la categoría. Intenta de nuevo.");
     } finally {
       setProcesandoId(null);
     }
@@ -93,10 +140,72 @@ export default function MovimientosPorCategoria({ gastos }: { gastos: Movimiento
                         {m.fecha} · {FUENTE_LABEL[m.fuente] ?? m.fuente}
                       </div>
                     </div>
-                    <div className="flex items-center gap-4">
+                    <div className="flex items-center gap-3">
                       <span className="font-data font-semibold tabular-nums">
                         {formatCOP(m.monto)}
                       </span>
+
+                      {categoriaAbiertaId === m.id ? (
+                        <div className="flex items-center gap-1">
+                          <input
+                            type="text"
+                            value={nuevoNombre}
+                            onChange={(e) => setNuevoNombre(e.target.value)}
+                            placeholder="Nombre"
+                            autoFocus
+                            className="w-24 rounded border border-line bg-bg px-2 py-1 text-xs text-ink"
+                          />
+                          <input
+                            type="text"
+                            value={nuevoEmoji}
+                            onChange={(e) => setNuevoEmoji(e.target.value)}
+                            placeholder="emoji"
+                            className="w-12 rounded border border-line bg-bg px-2 py-1 text-xs text-ink"
+                          />
+                          <button
+                            onClick={() =>
+                              nuevoNombre.trim() &&
+                              cambiarCategoria(m.id, nuevoNombre.trim(), nuevoEmoji.trim())
+                            }
+                            disabled={procesandoId === m.id || !nuevoNombre.trim()}
+                            className="whitespace-nowrap text-xs font-medium text-muted hover:text-ink disabled:opacity-50"
+                          >
+                            Guardar
+                          </button>
+                          <button
+                            onClick={() => {
+                              setCategoriaAbiertaId(null);
+                              setNuevoNombre("");
+                              setNuevoEmoji("");
+                            }}
+                            className="whitespace-nowrap text-xs text-muted hover:text-ink"
+                          >
+                            Cancelar
+                          </button>
+                        </div>
+                      ) : (
+                        <select
+                          defaultValue=""
+                          disabled={procesandoId === m.id}
+                          onChange={(e) => {
+                            const valor = e.target.value;
+                            if (!valor) return;
+                            if (valor === "__nueva__") setCategoriaAbiertaId(m.id);
+                            else cambiarCategoria(m.id, valor);
+                            e.target.value = "";
+                          }}
+                          className="rounded border border-line bg-bg px-2 py-1 text-xs text-muted disabled:opacity-50"
+                        >
+                          <option value="">Cambiar categoría…</option>
+                          {categoriasDisponibles.map((cat) => (
+                            <option key={cat.nombre} value={cat.nombre}>
+                              {cat.emoji} {cat.nombre}
+                            </option>
+                          ))}
+                          <option value="__nueva__">+ Nueva categoría…</option>
+                        </select>
+                      )}
+
                       <button
                         onClick={() => marcarComoFijo(m.id)}
                         disabled={procesandoId === m.id}

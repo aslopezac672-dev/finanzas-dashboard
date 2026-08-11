@@ -17,7 +17,7 @@ Es un proyecto de uso personal (un solo usuario: aslopezac672@gmail.com).
 | Área | Decisión |
 |------|----------|
 | Framework | **Next.js + React (TypeScript)** — full-stack, frontend + API routes en un solo proyecto |
-| Lectura de correos | **Conector de Gmail (MCP) operado por Claude** — sin OAuth ni IMAP en la app. Claude lee/parsea los correos con el conector y escribe los movimientos en los JSON locales; la app **solo lee** esos JSON. No hay credenciales de correo en el proyecto. |
+| Lectura de correos | **OAuth de Gmail real, en la app** (`gmail.readonly`). El usuario conecta su cuenta desde "Cuentas", la app llama a la API de Gmail con `googleapis`, corre los parsers por banco y guarda los movimientos en Supabase. Hay un botón manual ("Sincronizar correos") y un cron diario de Vercel que hace lo mismo automáticamente. Reemplaza al enfoque inicial (Claude leyendo con su conector de Gmail y escribiendo JSON a mano), que solo se usó para arrancar Davivienda. Ver `docs/specs/2026-07-28-conexion-gmail-oauth.md` y `docs/specs/2026-08-02-sincronizacion-automatica-gmail.md`. |
 | Moneda | **Peso colombiano (COP)** — formato `$1.000.000`, punto como separador de miles, sin decimales |
 | Almacenamiento | **Supabase (Postgres)** — perfiles, config mensual, categorías, movimientos/gastos, cuentas y gastos fijos viven en tablas de Supabase (acceso solo server-side con la service role key, ver `src/lib/supabase.ts` y `supabase/schema.sql`). Se migró desde JSON local porque el filesystem de Vercel es efímero (ver `docs/specs/2026-07-24-migracion-completa-supabase.md`) |
 | Idioma de la app y del código de dominio | Español (la UI y los términos de negocio: gastos, ahorro, inversión, restante) |
@@ -50,12 +50,13 @@ El usuario tiene varias cuentas, cada una cumple un rol distinto. Todas notifica
 
 - Todos los montos se manejan internamente como números enteros en COP; el formateo `$1.000.000` es solo de presentación (crear un helper `formatCOP`).
 - La "vista mensual" siempre se refiere al mes calendario en curso salvo que el usuario elija otro.
-- La lectura de correos NO usa credenciales dentro del proyecto: la hace Claude vía el conector de Gmail. No hay tokens OAuth ni contraseñas de correo que guardar.
+- La lectura de correos usa OAuth real de Gmail (`gmail.readonly`), operado por la app — no por Claude. El token vive en la tabla `gmail_tokens` de Supabase, aislado por perfil.
 - Al parsear correos, no asumir formatos: validar con correos reales y manejar el caso de correos que no matcheen.
 
 ## Seguridad / privacidad
 
-- La integración con el correo se hace a través del **conector de Gmail de Claude Code**; el proyecto **no** almacena tokens OAuth, `client_secret` ni contraseñas de correo, y no necesita `.env.local` para leer correos.
+- La integración con el correo usa **OAuth 2.0 de Google** (`src/lib/google/oauth.ts`, `src/lib/google/gmail.ts`). El proyecto sí guarda `GOOGLE_CLIENT_ID`/`GOOGLE_CLIENT_SECRET`/`GOOGLE_REDIRECT_URI` (y `CRON_SECRET` para el cron) en variables de entorno — ver `.env.local.example` — y el refresh token de cada perfil en Supabase (`gmail_tokens`), nunca en un archivo ni compartido entre perfiles.
+- Si Google devuelve `invalid_grant` (token expirado o revocado), la app borra el token guardado y el perfil vuelve a mostrar "Gmail no conectado" para poder reconectar. Causa típica: la app de OAuth en Google Cloud Console sigue en estado **"Testing"**, y Google expira los refresh tokens emitidos ahí cada 7 días — pasarla a "In production" evita esa expiración recurrente.
 - Los datos financieros (JSON de gastos/ahorros/inversiones) son personales: mantenerlos fuera de control de versiones si el repo se llega a compartir.
 
 ## Preguntas abiertas (por definir durante el desarrollo)
@@ -84,12 +85,13 @@ Skills personalizados que viven en `.claude/skills/`:
 
 ## Enfoque elegido (iteración actual)
 
-Decidido en brainstorming: **Approach B — Vertical de gastos con Davivienda**, con integración de correo **vía el conector de Gmail de Claude** (sin OAuth).
+El proyecto arrancó con **Approach B — Vertical de gastos con Davivienda**, usando el conector de Gmail de Claude (sin OAuth) para no bloquearse en credenciales de Google Cloud. Ese approach ya fue **reemplazado**: desde `docs/specs/2026-07-28-conexion-gmail-oauth.md` la app tiene OAuth real y auto-gestiona sus correos.
 
-- El flujo de ingesta de correos lo ejecuta **Claude** con el conector de Gmail: busca los correos del banco, extrae los movimientos y los escribe en `data/gastos.json` (formato de `storage.ts`, dedupe por id con `fusionarGastos`).
-- La app Next.js **no** se conecta a Gmail; solo lee los JSON locales y los muestra.
-- Se arranca por **Davivienda** (principal fuente de gastos) end-to-end; los otros 3 bancos se replican después con el mismo patrón.
-- **OAuth obsoleto:** las rutas/módulos OAuth del scaffold (`src/app/api/auth/google/*`, `src/app/api/gmail/sync/route.ts`, `src/lib/google/oauth.ts`, `src/lib/google/gmail.ts`) y la dependencia `googleapis` quedan fuera de este enfoque y se pueden **eliminar**. La lógica de los **parsers por banco** (`src/lib/google/parsers/*`) sí se reutiliza, adaptándola para recibir el texto del correo que entrega el conector.
+- El usuario conecta su Gmail una vez desde "Cuentas" (`/api/auth/google` → consentimiento de Google → callback guarda el token en Supabase, por perfil).
+- Con el token guardado, la app llama a la API de Gmail directamente (`src/lib/google/gmail.ts`, `googleapis`), corre los **parsers por banco** (`src/lib/google/parsers/*` — la misma lógica que ya se había validado con el conector de Claude, adaptada para recibir el texto del correo desde la API en vez del conector) y fusiona los gastos nuevos sin duplicar.
+- Dos formas de disparar la sincronización: el botón manual **"Sincronizar correos"** (`POST /api/gmail/sync`) y un **cron diario de Vercel** a las 6am hora Colombia (`GET /api/cron/sync-gmail`, ver `docs/specs/2026-08-02-sincronizacion-automatica-gmail.md`) que recorre todos los perfiles con Gmail conectado.
+- Bancos activos: **Davivienda** y **Bancolombia** (ambos solo gastos). Nu y Happi siguen con parsers stub sin validar.
+- Si Google reporta el token expirado/revocado (`invalid_grant`), la app borra el token guardado y el perfil vuelve a "Gmail no conectado" para poder reconectar desde la UI.
 
 ## Estado del proyecto
 
@@ -102,10 +104,12 @@ Scaffolding completo y funcionando (Next.js 15 + React 19 + TypeScript + Tailwin
 - **Reskin "Finance Aid"**: rediseño editorial completo (paleta ink/paper/lime, tipografía Neue Machina/DM Sans/Arimo, sin toggle de tema), reemplazando el look "miplata" original.
 - **UI "miplata"** (rediseño): shell con sidebar + topbar, tema claro (cream) / oscuro con toggle (variables CSS + `darkMode:"class"`). Panel con tarjetas: **Gasto por cuenta** (por banco, desde `resumen.gastos`), **Al iniciar el mes** (reparte el ingreso con % ahorro/inversión → "para gastar"), **Plata restante del mes** (presupuesto − gastado) y **Gastos por categoría** (mapeo comercio→categoría en `src/lib/categorias-gasto.ts`). Componentes en `src/components/` (Sidebar, Topbar, ThemeToggle, GastoPorCuenta, RepartirIngreso, PlataRestante, GastosPorCategoria, Dashboard, icons).
 - **Modelo de config del mes extendido** (`ConfigMes`/`ResumenMensual`): además de `ingreso`/`inversionDefinida`, ahora `ahorroPct`, `inversionPct`, `presupuesto`. `POST /api/finanzas` hace update parcial y deriva `inversionDefinida` desde el % de inversión.
-- **Ingesta de Davivienda vía conector** (approach B): `scripts/ingesta-davivienda.mjs` + `data/correos-davivienda.json` → tabla `movimientos` de Supabase (antes escribía a `data/gastos.json`). Parser real en `src/lib/google/parsers/davivienda.ts` (filtra declinadas y holds). Julio 2026: 18 gastos aprobados = $367.300, verificado en el dashboard.
+- **Ingesta inicial de Davivienda vía conector de Claude** (bootstrap, ya reemplazado por OAuth para uso diario): `scripts/ingesta-davivienda.mjs` + `data/correos-davivienda.json` → tabla `movimientos` de Supabase. Parser real en `src/lib/google/parsers/davivienda.ts` (filtra declinadas y holds). Julio 2026: 18 gastos aprobados = $367.300, verificado en el dashboard.
+- **Conexión Gmail vía OAuth real** (`docs/specs/2026-07-28-conexion-gmail-oauth.md`): botón "Conectar Gmail" + "Sincronizar correos" en `/cuentas` (`src/components/ConexionGmail.tsx`), token por perfil en Supabase (`gmail_tokens`), parsers de Davivienda y Bancolombia activos.
+- **Sincronización automática diaria** (`docs/specs/2026-08-02-sincronizacion-automatica-gmail.md`): cron de Vercel (`GET /api/cron/sync-gmail`, protegido con `CRON_SECRET`) que corre la misma lógica del botón manual para todos los perfiles con Gmail conectado.
+- **Auto-reset de la conexión ante token muerto**: si Google devuelve `invalid_grant` al sincronizar (manual o cron), la app borra el token guardado (`eliminarGmailToken` en `src/lib/storage.ts`) para que el perfil vuelva a "Gmail no conectado" y el botón "Conectar Gmail" reaparezca — antes se quedaba mostrando "conectado" indefinidamente porque solo se chequeaba si existía una fila, no si el token seguía siendo válido.
+- **Reclasificar categoría de un gasto** (`docs/specs/2026-08-10-reclasificar-categoria-gasto.md`): en "Movimientos", cada gasto tiene un selector para corregir su categoría (las 6 base o crear una nueva con nombre+emoji). Columnas `categoria`/`categoria_emoji` en `movimientos` (nullable); `agruparGastosPorCategoria` (`src/lib/categorias-gasto.ts`) resuelve en memoria con prioridad categoría propia → mapa por descripción (comercio) → heurístico regex, así la corrección se "recuerda" para todo gasto pasado/futuro con la misma descripción sin tocar el pipeline de sync. Endpoint `POST /api/movimientos/categorizar` con dedupe de nombre case-insensitive contra las 6 base y contra categorías ya creadas.
 - API routes: `GET/POST /api/finanzas`, `POST/DELETE /api/categorias`.
-
-**Código OAuth obsoleto ya retirado de la UI** (los componentes acoplados a OAuth —ResumenGastos/CalculadorMensual/Patrimonio/ui— se eliminaron). Aún quedan por borrar los módulos/rutas server: `src/app/api/auth/google/*`, `src/app/api/gmail/sync/route.ts`, `src/lib/google/oauth.ts`, `src/lib/google/gmail.ts` y la dependencia `googleapis`.
 
 **Decisiones tomadas sobre las Preguntas abiertas (provisionales, fáciles de cambiar):**
 - El **ahorro** se muestra como saldo acumulado; NO se resta en el calculador.
@@ -113,8 +117,8 @@ Scaffolding completo y funcionando (Next.js 15 + React 19 + TypeScript + Tailwin
 - El **monto de Happi (PSE)** se ingresa a mano hasta validar el correo real.
 
 **Pendiente / próximos pasos:**
-- Confirmar remitentes/asuntos y formato de monto reales de cada banco y afinar los parsers (ver `src/lib/google/parsers/`).
-- Configurar credenciales OAuth en Google Cloud y `.env.local` (ver `.env.local.example`) para probar la sincronización real.
+- Confirmar remitentes/asuntos y formato de monto reales de Nu y Happi para activar sus parsers (hoy son stubs sin validar).
+- Pasar la app de OAuth en Google Cloud Console de "Testing" a "In production" para que los refresh tokens no expiren cada 7 días (causa raíz de los `invalid_grant` vistos en agosto 2026).
 - Opcional: histórico por meses (los datos ya se guardan por mes) y clasificación de ingresos/ahorros/inversiones desde correos.
 
 Para correr: `npm run dev` → http://localhost:3000. Build verificado con `npm run build`.
