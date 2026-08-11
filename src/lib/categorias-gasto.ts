@@ -34,6 +34,17 @@ const REGLAS: { patron: RegExp; cat: CategoriaGasto }[] = [
 
 const OTROS: CategoriaGasto = { nombre: "Otros", emoji: "🧾" };
 
+/**
+ * Descripciones que NO identifican un comercio real: son el texto genérico
+ * que usan los parsers cuando no lograron capturar el destinatario/lugar
+ * real (ver "Si no se pudo capturar el nombre del destinatario..." en
+ * src/lib/google/parsers/bancolombia.ts, y el fallback a correo.asunto en
+ * davivienda.ts). Muchos movimientos de origen totalmente distinto comparten
+ * este mismo texto, así que NUNCA deben usarse como clave de "recordar por
+ * comercio" — corregir uno no puede contaminar a los demás.
+ */
+const DESCRIPCIONES_GENERICAS = new Set(["transferencia", "davivienda"]);
+
 /** Las categorías del heurístico base, sin duplicar por nombre (varias reglas caen en "Otros"). */
 export const CATEGORIAS_BASE: CategoriaGasto[] = [...new Map(
   [...REGLAS.map((r) => r.cat), OTROS].map((c) => [c.nombre, c]),
@@ -57,7 +68,7 @@ function categoriaEfectiva(
 ): CategoriaGasto {
   if (g.categoria) return { nombre: g.categoria, emoji: g.categoriaEmoji ?? "🏷️" };
   const clave = (g.descripcion ?? "").trim().toLowerCase();
-  if (clave) {
+  if (clave && !DESCRIPCIONES_GENERICAS.has(clave)) {
     const corregida = mapaCorregidas.get(clave);
     if (corregida) return corregida;
   }
@@ -69,7 +80,7 @@ export function agruparGastosPorCategoria(gastos: Movimiento[]): CategoriaAgrupa
   const mapaCorregidas = new Map<string, CategoriaGasto>();
   for (const g of gastos) {
     const clave = (g.descripcion ?? "").trim().toLowerCase();
-    if (g.categoria && clave) {
+    if (g.categoria && clave && !DESCRIPCIONES_GENERICAS.has(clave)) {
       mapaCorregidas.set(clave, { nombre: g.categoria, emoji: g.categoriaEmoji ?? "🏷️" });
     }
   }
